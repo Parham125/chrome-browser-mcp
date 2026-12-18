@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Chrome Browser MCP</title>
+<link rel="stylesheet" href="popup.css">
+<header><img width="24" height="24" src="48.png" alt=""><h1>Chrome Browser MCP</h1></header>
+<output id="state"></output>
+<form>
+<label>Token<input id="token" type="password" autocomplete="off" placeholder="Paste daemon token" required></label>
+<label>Port<input id="port" type="number" min="1" max="65535" required></label>
+<button>Save and reconnect</button>
+<button type="button" id="stop">Disconnect all</button>
+</form>
+<div role="alert"></div>
+<h2>Active sessions</h2>
+<section></section>
+<script src="popup.js"></script>
+</html>
