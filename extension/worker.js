@@ -103,7 +103,7 @@ function connect(){
         retry=setTimeout(connect,nextAttempt-Date.now())
         return
     }
-    status="Connecting"
+    if(!status.startsWith("Waiting")) status="Connecting"
     const ws=socket=new WebSocket("ws://127.0.0.1:"+settings.port+"/ext")
     const send=data=>{if(socket===ws && ws.readyState===1) ws.send(JSON.stringify(data))}
     let last=Date.now(), authenticated=false
@@ -142,7 +142,7 @@ function connect(){
         if(socket!==ws) return
         socket=null
         clearInterval(heartbeat)
-        status=e.code===4003?"Token rejected":"Disconnected, retrying"
+        status=e.code===4003?"Token rejected":!authenticated && e.code===1006?"Waiting for an agent to start the server":"Disconnected, retrying"
         nextAttempt=Date.now()+delay
         retry=setTimeout(connect,delay)
         delay=Math.min(delay*2,30000)
