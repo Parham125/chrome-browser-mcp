@@ -24,6 +24,8 @@ elif args.client == "claude-code":
     print(shlex.join(cmd))
     sys.exit(subprocess.call(cmd) if shutil.which("claude") else "claude CLI not found on PATH, run the command above once it is installed")
 elif args.client == "codex":
-    print(f"# add to ~/.codex/config.toml\n[mcp_servers.chrome-browser]\ncommand = {json.dumps(sys.executable)}\nargs = [\"-m\", \"chrome_mcp\", \"stdio\"]\nenv = {{ PYTHONPATH = {json.dumps(launcher.SERVER_DIR)}, CHROME_MCP_NAME = \"Codex\" }}")
+    cmd = ["codex", "mcp", "add", "chrome-browser", "--env", f"PYTHONPATH={launcher.SERVER_DIR}", "--env", "CHROME_MCP_NAME=Codex", "--", sys.executable, "-m", "chrome_mcp", "stdio"]
+    print(shlex.join(cmd))
+    sys.exit(subprocess.call(cmd) if shutil.which("codex") else "codex CLI not found on PATH, run the command above once it is installed")
 else:
     print("// merge into ~/.cursor/mcp.json\n" + json.dumps({"mcpServers": {"chrome-browser": {"command": sys.executable, "args": ["-m", "chrome_mcp", "stdio"], "env": {"PYTHONPATH": launcher.SERVER_DIR, "CHROME_MCP_NAME": "Cursor"}}}}, indent=2))

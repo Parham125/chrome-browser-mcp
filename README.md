@@ -19,7 +19,7 @@ Needs Python 3.11+ and Chrome 116+.
 4. Register with your agent (from `server/`):
    ```bash
    python -m chrome_mcp install claude-code   # runs `claude mcp add` for you
-   python -m chrome_mcp install codex         # prints a ~/.codex/config.toml snippet
+   python -m chrome_mcp install codex         # runs `codex mcp add` for you
    python -m chrome_mcp install cursor        # prints a ~/.cursor/mcp.json snippet
    ```
 5. Restart the agent and ask it to open a page.
