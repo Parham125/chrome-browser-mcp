@@ -61,6 +61,7 @@ Refs are tied to one document: after navigation, or if the page replaces the ele
 - The extension must present the token from `~/.chrome-mcp/token` (created with mode 0600). Connections from non-extension origins are refused.
 - `chrome://`, extension pages and the Chrome Web Store are blocked.
 - **Disconnect all** in the popup cuts every agent off and detaches the debugger.
+- Page-derived output (titles, page text, accessibility tree, console, JS results) is wrapped in `<untrusted_page_content>` tags, and the server instructions tell agents to treat it as data. Fake closing tags inside a page are escaped. This reduces prompt injection risk but cannot eliminate it.
 - Agents act with your logged-in sessions. Only connect agents you trust, and treat page content as untrusted input.
 
 ## Config

@@ -1,7 +1,7 @@
 {
   "manifest_version":3,
   "name":"Chrome Browser MCP",
-  "version":"1.0.0",
+  "version":"0.2.0",
   "minimum_chrome_version":"116",
   "permissions":["debugger","tabs","tabGroups","scripting","storage","alarms"],
   "host_permissions":["<all_urls>"],

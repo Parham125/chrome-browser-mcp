@@ -4,6 +4,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import secrets
 import socket
 import time
@@ -26,6 +27,9 @@ PORT = int(os.environ.get("CHROME_MCP_PORT", "17878"))
 IDLE_SECONDS = 30 * 60
 NOT_CONNECTED = "Chrome extension not connected. Open the Chrome Browser MCP extension popup and paste the token from `python3.13 -m chrome_mcp token`."
 log = logging.getLogger("chrome_mcp")
+# Tools whose text carries page-controlled content (titles, DOM text, console, JS results)
+UNTRUSTED_TOOLS = {"tabs_context", "tabs_create", "tabs_select", "navigate", "read_page", "find", "get_page_text", "javascript_exec", "read_console_messages", "read_network_requests"}
+UNTRUSTED_TAG = re.compile(r"<(/?)(untrusted_page_content)", re.IGNORECASE)
 
 
 def port_open() -> bool:
@@ -89,9 +93,12 @@ class Bridge:
         finally:
             self.pending.pop(rid, None)
             self.last_activity = time.monotonic()
+        wrap = (lambda text: f"<untrusted_page_content>\n{UNTRUSTED_TAG.sub(r'&lt;\1\2', text)}\n</untrusted_page_content>") if tool in UNTRUSTED_TOOLS else str
         if not msg.get("ok"):
-            raise ToolError(msg.get("error") or f"{tool} failed in the extension")
-        return ToolResult(content=[Image(data=base64.b64decode(item["data"]), format=item.get("mimeType", "image/png").split("/")[-1]).to_image_content() if item.get("type") == "image" else TextContent(type="text", text=str(item.get("text", ""))) for item in msg.get("content") or []] or [TextContent(type="text", text="OK")])
+            error = msg.get("error") or f"{tool} failed in the extension"
+            # Thrown JS errors carry page-controlled text; other errors are written by the extension
+            raise ToolError(wrap(error) if tool == "javascript_exec" else error)
+        return ToolResult(content=[Image(data=base64.b64decode(item["data"]), format=item.get("mimeType", "image/png").split("/")[-1]).to_image_content() if item.get("type") == "image" else TextContent(type="text", text=wrap(str(item.get("text", "")))) for item in msg.get("content") or []] or [TextContent(type="text", text="OK")])
 
     async def endpoint(self, ws: WebSocket):
         if not ws.headers.get("origin", "").startswith("chrome-extension://"):
