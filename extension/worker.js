@@ -1,4 +1,5 @@
 import {run,detach,allowed,resetCanceled} from "./page.js"
+import {clear} from "./effects.js"
 
 const owners=new Map(), current=new Map(), groups=new Map(), queues=new Map(), names=new Map()
 const colors=["blue","green","purple","orange","cyan","pink","yellow","red","grey"]
@@ -69,7 +70,10 @@ chrome.tabs.onUpdated.addListener((id,change)=>{
             return persist()
         }
         // Skip while own() is still creating the owner's group
-        if(!s && owner!==undefined && groups.has(owner)) return forget(id)
+        if(!s && owner!==undefined && groups.has(owner)){
+            clear(id)
+            return forget(id)
+        }
     })
 })
 chrome.tabGroups.onRemoved.addListener(group=>ready.then(()=>{

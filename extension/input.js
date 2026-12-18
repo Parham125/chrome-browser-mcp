@@ -46,7 +46,10 @@ export async function computer(send,a){
     for(let clickCount=1;clickCount<=count;clickCount++){
         await mouse("mousePressed",{x:sx,y:sy,button,clickCount,buttons:button==="right"?2:1})
         try{
-            if(drag) for(let i=1;i<=12;i++) await mouse("mouseMoved",{x:sx+(x-sx)*i/12,y:sy+(y-sy)*i/12,button,buttons:1})
+            if(drag) for(let i=1;i<=12;i++){
+                if(a.duration) await new Promise(resolve=>setTimeout(resolve,a.duration/12))
+                await mouse("mouseMoved",{x:sx+(x-sx)*i/12,y:sy+(y-sy)*i/12,button,buttons:1})
+            }
         }finally{await mouse("mouseReleased",{button,clickCount})}
     }
 }

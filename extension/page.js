@@ -1,4 +1,5 @@
 import {computer} from "./input.js"
+import {show,restore,conceal,clear,point} from "./effects.js"
 
 const states=new Map(), canceled=new Set()
 const interactive=new Set("button link textbox searchbox combobox checkbox radio menuitem tab switch slider option listbox heading".split(" "))
@@ -17,6 +18,7 @@ export function allowed(raw){
 
 export async function detach(tabId){
     states.delete(tabId)
+    clear(tabId)
     await chrome.debugger.detach({tabId}).catch(()=>{})
 }
 
@@ -26,6 +28,7 @@ export function resetCanceled(){
 
 chrome.debugger.onDetach.addListener(({tabId},reason)=>{
     states.delete(tabId)
+    clear(tabId)
     if(reason==="canceled_by_user") canceled.add(tabId)
 })
 
@@ -42,6 +45,7 @@ chrome.debugger.onEvent.addListener(({tabId},method,p)=>{
         state.refs.clear()
         state.ids.clear()
     }
+    if(method==="Page.domContentEventFired") restore(tabId)
     if(method==="Runtime.consoleAPICalled") push(state.logs,{level:p.type,text:p.args.map(x=>x.description??JSON.stringify(x.value)??x.type).join(" ")})
     if(method==="Runtime.exceptionThrown") push(state.logs,{level:"error",text:p.exceptionDetails.exception?.description||p.exceptionDetails.text})
     if(method==="Log.entryAdded") push(state.logs,{level:p.entry.level,text:p.entry.text})
@@ -103,6 +107,16 @@ async function tree(state,send,a,find){
 }
 
 export async function run(tab,tool,a,live){
+    if(tool!=="screenshot") show(tab.id,true)
+    try{
+        return await execute(tab,tool,a,live)
+    }finally{
+        if(live()) show(tab.id,false)
+        else clear(tab.id)
+    }
+}
+
+async function execute(tab,tool,a,live){
     const tabId=tab.id, target={tabId}
     if(canceled.has(tabId)) throw Error(cancelMessage)
     let state=states.get(tabId)
@@ -162,15 +176,34 @@ export async function run(tab,tool,a,live){
             throw e
         }
     }
+    const locate=async()=>{
+        const {model:{border:b}}=await resolve("DOM.getBoxModel")
+        return [(b[0]+b[2]+b[4]+b[6])/4,(b[1]+b[3]+b[5]+b[7])/4]
+    }
     if(tool==="computer"){
         if(a.ref){
             await resolve("DOM.scrollIntoViewIfNeeded")
-            const {model:{border:b}}=await resolve("DOM.getBoxModel")
-            a.coordinate=[(b[0]+b[2]+b[4]+b[6])/4,(b[1]+b[3]+b[5]+b[7])/4]
+            a.coordinate=await locate()
+        }
+        const drag=a.action==="left_click_drag", start=drag?a.start_coordinate:a.coordinate||(a.action==="scroll"?[]:null)
+        if(start && !["type","key"].includes(a.action)){
+            const clicks={double_click:2,triple_click:3}[a.action]||1
+            const animated=await point(tabId,start,{action:["hover","scroll"].includes(a.action)?"move":"press",clicks})
+            // The page may have shifted while the cursor was moving
+            if(a.ref){
+                a.coordinate=await locate()
+                if(!drag && a.coordinate.some((value,i)=>Math.abs(value-start[i])>1)) point(tabId,a.coordinate)
+            }
+            if(drag && animated){
+                a.duration=400
+                point(tabId,a.coordinate,{drag:a.duration})
+            }
         }
         await computer(send,a)
     }else if(tool==="file_upload") await resolve("DOM.setFileInputFiles",{files:a.paths})
     else if(tool==="form_input"){
+        const center=await locate().catch(()=>null)
+        if(center) await point(tabId,center,{action:"press"})
         const {object:{objectId}}=await resolve("DOM.resolveNode")
         try{
             const {exceptionDetails}=await send("Runtime.callFunctionOn",{objectId,arguments:[{value:a.value}],functionDeclaration:`function(value){
@@ -185,6 +218,7 @@ export async function run(tab,tool,a,live){
             if(exceptionDetails) throw Error(exceptionDetails.exception?.description||exceptionDetails.text)
         }finally{await send("Runtime.releaseObject",{objectId}).catch(()=>{})}
     }else if(tool==="screenshot"){
+        await conceal(tabId)
         const {cssVisualViewport:v,cssContentSize:c}=await send("Page.getLayoutMetrics")
         const dpr=await evaluate("window.devicePixelRatio")
         const clip={x:a.fullPage?c.x:v.pageX,y:a.fullPage?c.y:v.pageY,width:a.fullPage?c.width:v.clientWidth,height:a.fullPage?c.height:v.clientHeight,scale:1/dpr}

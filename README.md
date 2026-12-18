@@ -4,6 +4,8 @@ Let any MCP agent (Claude Code, Codex, Cursor, or anything that speaks MCP) driv
 
 Each agent works in its own Chrome tab group, named after the agent. It can only touch tabs it opened, tabs those tabs opened, and tabs you drag into its group. Drag a tab out and access is revoked.
 
+While an agent works in a tab, the page edges glow orange and a simulated cursor glides to whatever it clicks, types into or drags. Your real mouse is never moved, and the effects are hidden from the screenshots agents take. They fade out about 20 seconds after the last action.
+
 ## Setup (~3 min)
 
 Needs Python 3.11+ and Chrome 116+.
