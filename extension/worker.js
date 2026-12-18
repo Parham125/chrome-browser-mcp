@@ -163,7 +163,7 @@ function connect(){
         status=e.code===4003?"Token rejected":!authenticated && e.code===1006?"Waiting for an agent to start the server":"Disconnected, retrying"
         nextAttempt=Date.now()+delay
         retry=setTimeout(connect,delay)
-        delay=Math.min(delay*2,30000)
+        delay=Math.min(delay*2,5000)
     }
 }
 
