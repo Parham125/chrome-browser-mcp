@@ -10,7 +10,7 @@ async function refresh(type="status"){
         list.replaceChildren()
         if(!data.sessions.length) list.textContent="No active sessions"
         for(const [name,count] of data.sessions){
-            const row=document.createElement("div"), id=document.createElement("code")
+            const row=document.createElement("div"), id=document.createElement("span")
             id.textContent=name
             row.append(id, count===1?"1 tab":count+" tabs")
             list.append(row)

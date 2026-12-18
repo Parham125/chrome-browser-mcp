@@ -29,13 +29,15 @@ export async function computer(send,a){
         return
     }
     const drag=a.action==="left_click_drag", button=a.action==="right_click"?"right":"left"
-    const [x,y]=a.coordinate||[]
+    const [x,y]=a.coordinate||(a.action==="scroll"?await send("Page.getLayoutMetrics").then(({cssVisualViewport:v})=>[Math.round(v.clientWidth/2),Math.round(v.clientHeight/2)]):[])
     if(!Number.isFinite(x) || !Number.isFinite(y)) throw Error("Provide a ref or coordinate")
     const mouse=(type,extra={})=>send("Input.dispatchMouseEvent",{type,x,y,modifiers,...extra})
     if(a.action==="hover") return mouse("mouseMoved")
     if(a.action==="scroll"){
         const dir=a.scroll_direction||"down", delta=(a.scroll_amount??3)*100
-        return mouse("mouseWheel",{deltaX:dir==="left"?-delta:dir==="right"?delta:0,deltaY:dir==="up"?-delta:dir==="down"?delta:0})
+        await mouse("mouseWheel",{deltaX:dir==="left"?-delta:dir==="right"?delta:0,deltaY:dir==="up"?-delta:dir==="down"?delta:0})
+        // Wheel scrolling is animated; let it settle so a following screenshot or read sees the new position
+        return new Promise(resolve=>setTimeout(resolve,300))
     }
     const count=new Map([["left_click",1],["right_click",1],["double_click",2],["triple_click",3],["left_click_drag",1]]).get(a.action)
     if(!count) throw Error("Unknown mouse action")

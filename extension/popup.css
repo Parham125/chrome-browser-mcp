@@ -16,4 +16,4 @@ button:hover{filter:brightness(.93)}
 [role=alert]{color:#a23126}
 h2{border-top:1px solid #dde5e4;margin:18px 0 8px;padding-top:14px;font-size:13px}
 section div{justify-content:space-between;margin-top:6px}
-code{overflow-wrap:anywhere;max-width:225px}
+section span{overflow-wrap:anywhere;max-width:225px}

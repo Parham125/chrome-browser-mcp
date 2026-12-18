@@ -1,6 +1,6 @@
 import {run,detach,allowed,resetCanceled} from "./page.js"
 
-const owners=new Map(), current=new Map(), groups=new Map(), queues=new Map()
+const owners=new Map(), current=new Map(), groups=new Map(), queues=new Map(), names=new Map()
 const colors=["blue","green","purple","orange","cyan","pink","yellow","red","grey"]
 let color=0, settings, socket, retry, heartbeat, delay=1000, status="Disconnected", nextAttempt=0
 const ready=Promise.all([chrome.storage.local.get({token:"",port:17878,paused:false}),chrome.storage.session.get(),chrome.tabs.query({})]).then(([config,saved,tabs])=>{
@@ -37,7 +37,8 @@ async function own(s,id){
     }
     groupId=await chrome.tabs.group({tabIds:id})
     groups.set(s,groupId)
-    await chrome.tabGroups.update(groupId,{title:"MCP "+s.slice(0,6),color:colors[color++%colors.length]})
+    const name=names.get(s)||"Agent", taken=(await chrome.tabGroups.query({})).filter(g=>g.id!==groupId && (g.title===name || g.title.startsWith(name+" "))).length
+    await chrome.tabGroups.update(groupId,{title:taken?name+" "+(taken+1):name,color:colors[color++%colors.length]})
     await persist()
 }
 
@@ -58,6 +59,19 @@ chrome.tabs.onCreated.addListener(tab=>ready.then(()=>{
         if(owners.get(tab.openerTabId)===s && !owners.has(tab.id)) await own(s,tab.id)
     })
 }))
+// A tab the user moves into a session's group is shared with that agent, moving it out revokes access
+chrome.tabs.onUpdated.addListener((id,change)=>{
+    if(change.groupId!==undefined) ready.then(()=>{
+        const s=[...groups].find(([,g])=>g===change.groupId)?.[0], owner=owners.get(id)
+        if(s && owner!==s){
+            if(current.get(owner)===id) current.delete(owner)
+            owners.set(id,s)
+            return persist()
+        }
+        // Skip while own() is still creating the owner's group
+        if(!s && owner!==undefined && groups.has(owner)) return forget(id)
+    })
+})
 chrome.tabGroups.onRemoved.addListener(group=>ready.then(()=>{
     for(const [s,id] of groups) if(id===group.id) groups.delete(s)
     return persist()
@@ -72,10 +86,13 @@ async function call(s,tool,a,ws){
     if(tool==="navigate" && !["back","forward","reload"].includes(a.url)) a.url=allowed(a.url)
     if(socket!==ws) throw Error("Disconnected")
     if(tool==="tabs_create" || id===undefined){
-        const tab=await chrome.tabs.create({url:tool==="tabs_create" && a.url?allowed(a.url):"about:blank"})
+        const url=tool==="tabs_create" && a.url?allowed(a.url):null
+        const tab=await chrome.tabs.create({url:"about:blank"})
         id=tab.id
         await own(s,id)
-        if(tool==="tabs_create") return describe(tab)
+        // Attach before loading the URL so load-time console and network events are recorded
+        if(url) await run(tab,"navigate",{url},()=>socket===ws && owners.get(id)===s)
+        if(tool==="tabs_create") return describe(await chrome.tabs.get(id))
     }
     if(socket!==ws) throw Error("Disconnected")
     if(tool==="tabs_close"){
@@ -129,6 +146,7 @@ function connect(){
                 await forget(tabId)
             }
         })
+        if(type==="call" && msg.name) names.set(s,msg.name)
         if(type==="call") enqueue(s,async()=>{
             if(socket!==ws) return
             try{
@@ -168,7 +186,7 @@ chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
         }
         const counts=new Map()
         for(const s of owners.values()) counts.set(s,(counts.get(s)||0)+1)
-        respond({status,sessions:[...counts]})
+        respond({status,sessions:await Promise.all([...counts].map(([s,n])=>chrome.tabGroups.get(groups.get(s)??-1).then(g=>[g.title,n],()=>[names.get(s)||"Agent",n])))})
     }).catch(e=>respond({error:e.message}))
     return true
 })

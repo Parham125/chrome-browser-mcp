@@ -16,8 +16,9 @@ async def call(tool: str, timeout: float = 60, **args) -> ToolResult:
         mcp_session = get_context().session_id
     except RuntimeError:
         mcp_session = None
-    session = get_http_headers().get("x-chrome-mcp-session") or mcp_session or "default"
-    return await bridge.call(session, tool, {k: v for k, v in args.items() if v is not None}, timeout)
+    headers = get_http_headers()
+    session = headers.get("x-chrome-mcp-session") or mcp_session or "default"
+    return await bridge.call(session, headers.get("x-chrome-mcp-name") or "Agent", tool, {k: v for k, v in args.items() if v is not None}, timeout)
 
 
 @mcp.tool
@@ -45,7 +46,7 @@ async def tabs_close(tabId: Annotated[int, Field(description="A tabId from tabs_
 
 
 @mcp.tool
-async def navigate(url: Annotated[str, Field(description="URL to load (no scheme means https://), or \"back\", \"forward\" or \"reload\".")], tabId: TabId = None) -> ToolResult:
+async def navigate(url: Annotated[str, Field(description="URL to load (no scheme means https://, or http:// for localhost and 127.x), or \"back\", \"forward\" or \"reload\".")], tabId: TabId = None) -> ToolResult:
     """Navigate a tab and wait for the page to load (up to 30s). Returns the final URL and title. Navigation invalidates all element refs for that tab."""
     return await call("navigate", url=url, tabId=tabId)
 

@@ -9,7 +9,7 @@ const cancelMessage="Debugger canceled by user. Save and reconnect in the extens
 
 export function allowed(raw){
     const value=raw.trim()
-    const url=new URL(/^[a-z][\w+.-]*:/i.test(value) && !/^[\w.-]+:\d+/.test(value)?value:"https://"+value)
+    const url=new URL(/^[a-z][\w+.-]*:/i.test(value) && !/^[\w.-]+:\d+/.test(value)?value:(/^(localhost|127\.|\[::1\])/i.test(value)?"http://":"https://")+value)
     const host=url.hostname.replace(/\.$/,"")
     if(!["https:","http:","file:","data:","blob:"].includes(url.protocol) && url.href!=="about:blank" || host==="chromewebstore.google.com" || host==="chrome.google.com" && url.pathname.startsWith("/webstore")) throw Error("Blocked URL "+value)
     return url.href

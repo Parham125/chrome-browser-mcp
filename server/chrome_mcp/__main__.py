@@ -20,10 +20,10 @@ elif args.command == "stdio":
 elif args.command == "token":
     print(daemon.load_token())
 elif args.client == "claude-code":
-    cmd = ["claude", "mcp", "add", "chrome-browser", "--scope", "user", "-e", f"PYTHONPATH={launcher.SERVER_DIR}", "--", sys.executable, "-m", "chrome_mcp", "stdio"]
+    cmd = ["claude", "mcp", "add", "chrome-browser", "--scope", "user", "-e", f"PYTHONPATH={launcher.SERVER_DIR}", "-e", "CHROME_MCP_NAME=Claude Code", "--", sys.executable, "-m", "chrome_mcp", "stdio"]
     print(shlex.join(cmd))
     sys.exit(subprocess.call(cmd) if shutil.which("claude") else "claude CLI not found on PATH, run the command above once it is installed")
 elif args.client == "codex":
-    print(f"# add to ~/.codex/config.toml\n[mcp_servers.chrome-browser]\ncommand = {json.dumps(sys.executable)}\nargs = [\"-m\", \"chrome_mcp\", \"stdio\"]\nenv = {{ PYTHONPATH = {json.dumps(launcher.SERVER_DIR)} }}")
+    print(f"# add to ~/.codex/config.toml\n[mcp_servers.chrome-browser]\ncommand = {json.dumps(sys.executable)}\nargs = [\"-m\", \"chrome_mcp\", \"stdio\"]\nenv = {{ PYTHONPATH = {json.dumps(launcher.SERVER_DIR)}, CHROME_MCP_NAME = \"Codex\" }}")
 else:
-    print("// merge into ~/.cursor/mcp.json\n" + json.dumps({"mcpServers": {"chrome-browser": {"command": sys.executable, "args": ["-m", "chrome_mcp", "stdio"], "env": {"PYTHONPATH": launcher.SERVER_DIR}}}}, indent=2))
+    print("// merge into ~/.cursor/mcp.json\n" + json.dumps({"mcpServers": {"chrome-browser": {"command": sys.executable, "args": ["-m", "chrome_mcp", "stdio"], "env": {"PYTHONPATH": launcher.SERVER_DIR, "CHROME_MCP_NAME": "Cursor"}}}}, indent=2))

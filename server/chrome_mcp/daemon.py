@@ -61,15 +61,19 @@ class Bridge:
         self.ws: WebSocket | None = None
         self.pending: dict[str, tuple[asyncio.Future, WebSocket]] = {}
         self.sessions: dict[str, float] = {}
-        self.last_activity = time.monotonic()
+        self.last_activity = self.last_health = time.monotonic()
         self.token = ""
+
+    def health(self, request) -> PlainTextResponse:
+        self.last_health = time.monotonic()
+        return PlainTextResponse("chrome-mcp")
 
     def fail_pending(self, ws: WebSocket, message: str):
         for fut, owner in list(self.pending.values()):
             if owner is ws and not fut.done():
                 fut.set_exception(ToolError(message))
 
-    async def call(self, session: str, tool: str, args: dict, timeout: float = 60) -> ToolResult:
+    async def call(self, session: str, name: str, tool: str, args: dict, timeout: float = 60) -> ToolResult:
         self.last_activity = self.sessions[session] = time.monotonic()
         ws = self.ws
         if ws is None:
@@ -78,7 +82,7 @@ class Bridge:
         fut = asyncio.get_running_loop().create_future()
         self.pending[rid] = (fut, ws)
         try:
-            await ws.send_text(json.dumps({"type": "call", "id": rid, "session": session, "tool": tool, "args": args}))
+            await ws.send_text(json.dumps({"type": "call", "id": rid, "session": session, "name": name, "tool": tool, "args": args}))
             msg = await asyncio.wait_for(fut, timeout)
         except TimeoutError:
             raise ToolError(f"Timed out after {timeout:g}s waiting for Chrome to finish {tool}")
@@ -135,8 +139,9 @@ class Bridge:
                         await self.ws.send_text(json.dumps({"type": "session_end", "session": session}))
                     except RuntimeError:
                         pass
-            if not self.pending and now - self.last_activity > IDLE_SECONDS:
-                log.info("Idle for %d minutes, shutting down", IDLE_SECONDS // 60)
+            # Launchers poll /health every 5s, so a stale last_health means no agent is still running
+            if not self.pending and now - self.last_activity > IDLE_SECONDS and now - self.last_health > 60:
+                log.info("No agents and idle for %d minutes, shutting down", IDLE_SECONDS // 60)
                 server.should_exit = True
         await serving
 
@@ -150,6 +155,6 @@ def serve(mcp: FastMCP):
     if port_open():
         return log.info("Port %d already answers, another daemon is running", PORT)
     mcp_app = mcp.http_app(path="/mcp")
-    app = Starlette(routes=[Route("/health", lambda request: PlainTextResponse("chrome-mcp")), WebSocketRoute("/ext", bridge.endpoint), Mount("/", app=mcp_app)], lifespan=mcp_app.lifespan)
+    app = Starlette(routes=[Route("/health", bridge.health), WebSocketRoute("/ext", bridge.endpoint), Mount("/", app=mcp_app)], lifespan=mcp_app.lifespan)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning", ws_ping_interval=None))
     asyncio.run(bridge.run(server))
