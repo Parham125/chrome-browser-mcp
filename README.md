@@ -1,6 +1,6 @@
 # Chrome Browser MCP
 
-Let any MCP agent (Claude Code, Codex, Cursor, or anything that speaks MCP) drive your real, logged-in Chrome. Similar to Claude in Chrome, but open and agent-agnostic.
+Let any MCP agent (Claude Code, Codex, Antigravity, Cursor, or anything that speaks MCP) drive your real, logged-in Chrome. Similar to Claude in Chrome, but open and agent-agnostic.
 
 Each agent works in its own Chrome tab group, named after the agent. It can only touch tabs it opened, tabs those tabs opened, and tabs you drag into its group. Drag a tab out and access is revoked.
 
@@ -22,8 +22,10 @@ Needs Python 3.11+ and Chrome 116+.
    ```bash
    python -m chrome_mcp install claude-code   # runs `claude mcp add` for you
    python -m chrome_mcp install codex         # runs `codex mcp add` for you
+   python -m chrome_mcp install antigravity   # runs `agy mcp add` for you
    python -m chrome_mcp install cursor        # prints a ~/.cursor/mcp.json snippet
    ```
+   Antigravity's print mode (`agy -p`) cannot ask for permission, so it denies these tools unless you add `"mcp(chrome-browser/*)"` to `permissions.allow` in its `settings.json`.
 5. Restart the agent and ask it to open a page.
 
 The popup says "Waiting for an agent to start the server" until an agent first uses a tool. That is normal: the server starts on demand.
