@@ -38,8 +38,10 @@ async function own(s,id){
     }
     groupId=await chrome.tabs.group({tabIds:id})
     groups.set(s,groupId)
-    const name=names.get(s)||"Agent", taken=(await chrome.tabGroups.query({})).filter(g=>g.id!==groupId && (g.title===name || g.title.startsWith(name+" "))).length
-    await chrome.tabGroups.update(groupId,{title:taken?name+" "+(taken+1):name,color:colors[color++%colors.length]})
+    const name=names.get(s)||"Agent", taken=new Set((await chrome.tabGroups.query({})).filter(g=>g.id!==groupId).map(g=>g.title))
+    let title=name
+    for(let n=2;taken.has(title);n++) title=name+" "+n
+    await chrome.tabGroups.update(groupId,{title,color:colors[color++%colors.length]})
     await persist()
 }
 
