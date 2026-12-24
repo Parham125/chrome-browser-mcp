@@ -58,6 +58,7 @@ Agents that support streamable HTTP can also connect straight to `http://127.0.0
 | `javascript_exec` | Run JS in the page and return the result |
 | `read_console_messages`, `read_network_requests` | Console logs and request list |
 | `wait_for`, `resize_window` | Wait for text or a selector; resize the window |
+| `handle_dialog` | Answer a confirm, prompt or leave-page dialog (alerts are accepted automatically) |
 
 Refs are tied to one document: after navigation, or if the page replaces the element, call `read_page` or `find` again.
 

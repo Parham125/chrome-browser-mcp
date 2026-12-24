@@ -93,12 +93,14 @@ class Bridge:
         finally:
             self.pending.pop(rid, None)
             self.last_activity = time.monotonic()
-        wrap = (lambda text: f"<untrusted_page_content>\n{UNTRUSTED_TAG.sub(r'&lt;\1\2', text)}\n</untrusted_page_content>") if tool in UNTRUSTED_TOOLS else str
+        tag = lambda text: f"<untrusted_page_content>\n{UNTRUSTED_TAG.sub(r'&lt;\1\2', text)}\n</untrusted_page_content>"
+        # The extension marks page-controlled text (like a dialog message) as untrusted whatever tool returned it
+        wrap = lambda text, untrusted=False: tag(text) if tool in UNTRUSTED_TOOLS or untrusted else text
         if not msg.get("ok"):
             error = msg.get("error") or f"{tool} failed in the extension"
             # Thrown JS errors carry page-controlled text; other errors are written by the extension
             raise ToolError(wrap(error) if tool == "javascript_exec" else error)
-        return ToolResult(content=[Image(data=base64.b64decode(item["data"]), format=item.get("mimeType", "image/png").split("/")[-1]).to_image_content() if item.get("type") == "image" else TextContent(type="text", text=wrap(str(item.get("text", "")))) for item in msg.get("content") or []] or [TextContent(type="text", text="OK")])
+        return ToolResult(content=[Image(data=base64.b64decode(item["data"]), format=item.get("mimeType", "image/png").split("/")[-1]).to_image_content() if item.get("type") == "image" else TextContent(type="text", text=wrap(str(item.get("text", "")), item.get("untrusted", False))) for item in msg.get("content") or []] or [TextContent(type="text", text="OK")])
 
     async def endpoint(self, ws: WebSocket):
         if not ws.headers.get("origin", "").startswith("chrome-extension://"):

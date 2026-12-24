@@ -1,7 +1,7 @@
 import {computer} from "./input.js"
 import {show,restore,conceal,clear,point} from "./effects.js"
 
-const states=new Map(), canceled=new Set()
+const states=new Map(), canceled=new Set(), waiters=new Map()
 const interactive=new Set("button link textbox searchbox combobox checkbox radio menuitem tab switch slider option listbox heading".split(" "))
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 const stale=ref=>Error("Unknown or stale ref "+ref+", call read_page or find again")
@@ -46,12 +46,19 @@ chrome.debugger.onEvent.addListener(({tabId},method,p)=>{
         state.ids.clear()
     }
     if(method==="Page.domContentEventFired") restore(tabId)
-    // An open dialog blocks every later command for the tab, so answer it right away: OK for alerts and leaving the page, Cancel for confirm and prompt
+    // An open dialog blocks every page command for the tab. Alerts only have OK, so accept them; leave the rest to handle_dialog and release the call that is waiting on the page
     if(method==="Page.javascriptDialogOpening"){
-        const accept=!["confirm","prompt"].includes(p.type)
-        chrome.debugger.sendCommand({tabId},"Page.handleJavaScriptDialog",{accept}).catch(()=>{})
-        push(state.logs,{level:"dialog",text:p.type+" dialog "+JSON.stringify(p.message)+(accept?" accepted":" dismissed")})
+        const text=p.type+" dialog "+JSON.stringify(p.message)+(p.type==="prompt" && p.defaultPrompt?" with default "+JSON.stringify(p.defaultPrompt):"")
+        if(p.type==="alert"){
+            chrome.debugger.sendCommand({tabId},"Page.handleJavaScriptDialog",{accept:true}).catch(()=>{})
+            push(state.logs,{level:"dialog",text:text+" accepted"})
+        }else{
+            state.dialog=p.type
+            push(state.logs,{level:"dialog",text:text+" waiting for handle_dialog"})
+            for(const resolve of waiters.get(tabId)||[]) resolve([{type:"text",untrusted:true,text:"The page opened a "+text+". Answer it with handle_dialog before anything else in this tab."}])
+        }
     }
+    if(method==="Page.javascriptDialogClosed") state.dialog=null
     if(method==="Runtime.consoleAPICalled") push(state.logs,{level:p.type,text:p.args.map(x=>x.description??JSON.stringify(x.value)??x.type).join(" ")})
     if(method==="Runtime.exceptionThrown") push(state.logs,{level:"error",text:p.exceptionDetails.exception?.description||p.exceptionDetails.text})
     if(method==="Log.entryAdded") push(state.logs,{level:p.entry.level,text:p.entry.text})
@@ -114,9 +121,13 @@ async function tree(state,send,a,find){
 
 export async function run(tab,tool,a,live){
     if(tool!=="screenshot") show(tab.id,true)
+    let opened
+    const dialog=new Promise(resolve=>opened=resolve)
+    waiters.set(tab.id,(waiters.get(tab.id)||new Set()).add(opened))
     try{
-        return await execute(tab,tool,a,live)
+        return await Promise.race([execute(tab,tool,a,live),dialog])
     }finally{
+        waiters.get(tab.id).delete(opened)
         if(live()) show(tab.id,false)
         else clear(tab.id)
     }
@@ -148,6 +159,14 @@ async function execute(tab,tool,a,live){
             await detach(tabId)
             throw e
         }
+    }
+    if(state.dialog && !["handle_dialog","read_console_messages","read_network_requests"].includes(tool)) throw Error("A "+state.dialog+" dialog is open in this tab, answer it with handle_dialog first. Its text is in read_console_messages")
+    if(tool==="handle_dialog"){
+        if(!state.dialog) throw Error("No dialog is open in this tab")
+        const type=state.dialog
+        await send("Page.handleJavaScriptDialog",a.promptText==null?{accept:a.accept}:{accept:a.accept,promptText:a.promptText})
+        state.dialog=null
+        return (a.accept?"Accepted the ":"Dismissed the ")+type+" dialog"
     }
     const evaluate=async expression=>{
         const {result,exceptionDetails}=await send("Runtime.evaluate",{expression,awaitPromise:true,returnByValue:true})
