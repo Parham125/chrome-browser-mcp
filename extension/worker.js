@@ -1,7 +1,8 @@
 import {run,detach,allowed,resetCanceled} from "./page.js"
 import {clear} from "./effects.js"
 
-const owners=new Map(), current=new Map(), groups=new Map(), queues=new Map(), names=new Map()
+const owners=new Map(), current=new Map(), groups=new Map(), queues=new Map(), names=new Map(), seen=new Map()
+const agents=["Agent","Claude Code","Codex","Antigravity","Cursor","Windsurf","Gemini"]
 const colors=["blue","green","purple","orange","cyan","pink","yellow","red","grey"]
 let color=0, settings, socket, retry, heartbeat, delay=1000, status="Disconnected", nextAttempt=0
 const ready=Promise.all([chrome.storage.local.get({token:"",port:17878,paused:false}),chrome.storage.session.get(),chrome.tabs.query({})]).then(([config,saved,tabs])=>{
@@ -71,8 +72,8 @@ chrome.tabs.onUpdated.addListener((id,change)=>{
             owners.set(id,s)
             return persist()
         }
-        // Skip while own() is still creating the owner's group
-        if(!s && owner!==undefined && groups.has(owner)){
+        // Skip while own() is still creating the owner's group; ungrouping always revokes
+        if(!s && owner!==undefined && (change.groupId===-1 || groups.has(owner))){
             clear(id)
             return forget(id)
         }
@@ -146,13 +147,12 @@ function connect(){
             return
         }
         if(!authenticated || !s) return
+        // Keep ownership so an agent that comes back with the same session id gets its tabs and group again
         if(type==="session_end") enqueue(s,async()=>{
-            for(const [tabId,owner] of owners) if(owner===s){
-                await detach(tabId)
-                await forget(tabId)
-            }
+            for(const [tabId,owner] of owners) if(owner===s) await detach(tabId)
         })
         if(type==="call" && msg.name) names.set(s,msg.name)
+        if(type==="call") seen.set(s,Date.now())
         if(type==="call") enqueue(s,async()=>{
             if(socket!==ws) return
             try{
@@ -190,9 +190,24 @@ chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
             else resetCanceled()
             connect()
         }
-        const counts=new Map()
-        for(const s of owners.values()) counts.set(s,(counts.get(s)||0)+1)
-        respond({status,sessions:await Promise.all([...counts].map(([s,n])=>chrome.tabGroups.get(groups.get(s)??-1).then(g=>[g.title,n],()=>[names.get(s)||"Agent",n])))})
+        const [all,tabs]=await Promise.all([chrome.tabGroups.query({}),chrome.tabs.query({})])
+        const known=[...agents,...names.values()], list=all.map(g=>{
+            const s=[...groups].find(([,id])=>id===g.id)?.[0]
+            return {id:g.id,title:g.title,color:g.color,tabs:tabs.filter(t=>t.groupId===g.id).map(t=>t.id),state:s===undefined?"Left over":Date.now()-(seen.get(s)||0)<1800000?"Working":"Idle"}
+        }).filter(g=>g.state!=="Left over" || known.some(name=>g.title===name || g.title.startsWith(name+" ") && /^\d+$/.test(g.title.slice(name.length+1))))
+        if(msg.type==="close" || msg.type==="close_unused"){
+            const closing=list.filter(g=>msg.type==="close"?g.id===msg.groupId:g.state!=="Working").flatMap(g=>g.tabs)
+            if(closing.length) await chrome.tabs.remove(closing)
+        }
+        if(msg.type==="ungroup"){
+            const ids=list.find(g=>g.id===msg.groupId)?.tabs||[]
+            if(ids.length) await chrome.tabs.ungroup(ids)
+            for(const id of ids) if(owners.has(id)){
+                await detach(id)
+                await forget(id)
+            }
+        }
+        respond({status,groups:list.map(({tabs,...g})=>({...g,tabs:tabs.length}))})
     }).catch(e=>respond({error:e.message}))
     return true
 })

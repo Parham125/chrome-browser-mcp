@@ -1,3 +1,4 @@
+import hashlib
 import os
 import subprocess
 import sys
@@ -38,6 +39,10 @@ def run():
     # Tab group title in Chrome; install sets CHROME_MCP_NAME, otherwise guess from the agent process that spawned us
     name = os.environ.get("CHROME_MCP_NAME") or next((label for key, label in (("claude", "Claude Code"), ("codex", "Codex"), ("cursor", "Cursor"), ("windsurf", "Windsurf"), ("gemini", "Gemini")) if key in parent), "Agent")
     threading.Thread(target=keep_daemon_alive, daemon=True).start()
-    # One id per launcher process: the proxy may open a fresh backend MCP session per request, so the header is the stable identity.
-    transport = StreamableHttpTransport(f"http://127.0.0.1:{PORT}/mcp", headers={"X-Chrome-MCP-Session": nanoid.generate(size=20), "X-Chrome-MCP-Name": name})
+    # Agents restart their MCP servers on compaction or resume, so key the session on the agent's own conversation id to keep its tabs and group.
+    # Each agent's variable is read only for that agent, since a child agent inherits its parent's environment.
+    conversation = os.environ.get({"Claude Code": "CLAUDE_CODE_SESSION_ID", "Codex": "CODEX_THREAD_ID", "Antigravity": "ANTIGRAVITY_CONVERSATION_ID"}.get(name, ""))
+    session = hashlib.sha256(f"{name}\n{conversation}".encode()).hexdigest()[:20] if conversation else nanoid.generate(size=20)
+    # The proxy may open a fresh backend MCP session per request, so the header is the stable identity.
+    transport = StreamableHttpTransport(f"http://127.0.0.1:{PORT}/mcp", headers={"X-Chrome-MCP-Session": session, "X-Chrome-MCP-Name": name})
     create_proxy(transport, name="Chrome Browser MCP").run(transport="stdio", show_banner=False)
