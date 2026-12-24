@@ -5,18 +5,20 @@ const owners=new Map(), current=new Map(), groups=new Map(), queues=new Map(), n
 const agents=["Agent","Claude Code","Codex","Antigravity","Cursor","Windsurf","Gemini"]
 const colors=["blue","green","purple","orange","cyan","pink","yellow","red","grey"]
 let color=0, settings, socket, retry, heartbeat, delay=1000, status="Disconnected", nextAttempt=0
-const ready=Promise.all([chrome.storage.local.get({token:"",port:17878,paused:false}),chrome.storage.session.get(),chrome.tabs.query({})]).then(([config,saved,tabs])=>{
-    settings=config
-    color=saved.color||0
-    for(const [id,s] of saved.owners||[]) if(tabs.some(t=>t.id===id)) owners.set(id,s)
-    for(const [s,id] of saved.current||[]) if(owners.get(id)===s) current.set(s,id)
-    for(const [s,id] of saved.groups||[]) if(tabs.some(t=>t.groupId===id && owners.get(t.id)===s)) groups.set(s,id)
+// Ownership lives in local storage so an extension reload keeps it. Tab and group ids restart with the browser, so a tab is only kept while it still sits in its session's saved group
+const ready=Promise.all([chrome.storage.local.get({token:"",port:17878,paused:false,owners:[],current:[],groups:[],color:0}),chrome.tabs.query({})]).then(([saved,tabs])=>{
+    settings={token:saved.token,port:saved.port,paused:saved.paused}
+    color=saved.color
+    const savedGroups=new Map(saved.groups)
+    for(const [id,s] of saved.owners) if(tabs.some(t=>t.id===id && t.groupId!==-1 && t.groupId===savedGroups.get(s))) owners.set(id,s)
+    for(const [s,id] of saved.current) if(owners.get(id)===s) current.set(s,id)
+    for(const [s,id] of saved.groups) if(tabs.some(t=>t.groupId===id && owners.get(t.id)===s)) groups.set(s,id)
     chrome.alarms.create("watchdog",{periodInMinutes:0.5})
     connect()
 })
 
 function persist(){
-    return chrome.storage.session.set({owners:[...owners],current:[...current],groups:[...groups],color})
+    return chrome.storage.local.set({owners:[...owners],current:[...current],groups:[...groups],color})
 }
 
 function enqueue(s,task){
@@ -156,7 +158,8 @@ function connect(){
         if(type==="call") enqueue(s,async()=>{
             if(socket!==ws) return
             try{
-                const result=await call(s,msg.tool,msg.args||{},ws)
+                // A hung page command must not block the session's queue forever; the daemon gives up at 60s
+                const result=await Promise.race([call(s,msg.tool,msg.args||{},ws),new Promise((_,reject)=>setTimeout(()=>reject(Error(msg.tool+" did not finish within 50s, the page may be stuck. Try again, or navigate with reload")),50000))])
                 const content=Array.isArray(result)?result:[{type:"text",text:String(result)}]
                 send({type:"result",id,ok:true,content})
             }catch(e){send({type:"result",id,ok:false,error:e.message})}

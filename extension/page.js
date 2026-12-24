@@ -46,6 +46,12 @@ chrome.debugger.onEvent.addListener(({tabId},method,p)=>{
         state.ids.clear()
     }
     if(method==="Page.domContentEventFired") restore(tabId)
+    // An open dialog blocks every later command for the tab, so answer it right away: OK for alerts and leaving the page, Cancel for confirm and prompt
+    if(method==="Page.javascriptDialogOpening"){
+        const accept=!["confirm","prompt"].includes(p.type)
+        chrome.debugger.sendCommand({tabId},"Page.handleJavaScriptDialog",{accept}).catch(()=>{})
+        push(state.logs,{level:"dialog",text:p.type+" dialog "+JSON.stringify(p.message)+(accept?" accepted":" dismissed")})
+    }
     if(method==="Runtime.consoleAPICalled") push(state.logs,{level:p.type,text:p.args.map(x=>x.description??JSON.stringify(x.value)??x.type).join(" ")})
     if(method==="Runtime.exceptionThrown") push(state.logs,{level:"error",text:p.exceptionDetails.exception?.description||p.exceptionDetails.text})
     if(method==="Log.entryAdded") push(state.logs,{level:p.entry.level,text:p.entry.text})
@@ -129,7 +135,12 @@ async function execute(tab,tool,a,live){
         const key="counter"+tabId
         state={key,counter:(await chrome.storage.session.get(key))[key]||0,refs:new Map(),ids:new Map(),generation:0,logs:[],network:[]}
         if(!live()) throw Error("Disconnected")
-        await chrome.debugger.attach(target,"1.3")
+        // A restarted worker loses track of its own attachments; drop the stale one and attach again (another extension's attachment still fails)
+        await chrome.debugger.attach(target,"1.3").catch(async e=>{
+            if(!/already attached/i.test(e.message)) throw e
+            await chrome.debugger.detach(target).catch(()=>{})
+            await chrome.debugger.attach(target,"1.3")
+        })
         states.set(tabId,state)
         try{
             for(const domain of ["Page","Runtime","Log","Network","DOM","Accessibility"]) await send(domain+".enable")
